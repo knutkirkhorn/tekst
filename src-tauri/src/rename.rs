@@ -1,0 +1,90 @@
+use std::{io, path::Path};
+use tauri_plugin_fs::FsExt;
+
+#[tauri::command]
+pub fn rename_file(app: tauri::AppHandle, path: String, name: String) -> Result<(), String> {
+    let source = Path::new(&path);
+    if !source.is_absolute()
+        || Path::new(&name).file_name() != Some(name.as_ref())
+        || name.contains(['/', '\\', ':', '\0'])
+    {
+        return Err("Enter a file name without a path.".into());
+    }
+    let destination = source.with_file_name(name);
+    let scope = app.fs_scope();
+    if !scope.is_allowed(source) || !scope.is_allowed(&destination) {
+        return Err("File is outside the permitted folder.".into());
+    }
+    if !source
+        .symlink_metadata()
+        .map_err(|e| e.to_string())?
+        .is_file()
+    {
+        return Err("Only regular files can be renamed.".into());
+    }
+    rename_exclusive(source, &destination).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists {
+            "A file with that name already exists.".into()
+        } else {
+            error.to_string()
+        }
+    })
+}
+
+#[cfg(windows)]
+fn rename_exclusive(source: &Path, destination: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+    let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+    let (from, to) = (wide(source), wide(destination));
+    // Both buffers are NUL-terminated and live through the call. Omit MOVEFILE_REPLACE_EXISTING.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
+fn rename_exclusive(source: &Path, destination: &Path) -> io::Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let from = CString::new(source.as_os_str().as_bytes())?;
+    let to = CString::new(destination.as_os_str().as_bytes())?;
+    // Both C strings remain valid until the system call returns.
+    #[cfg(target_vendor = "apple")]
+    let result = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) };
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let result = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if result != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[test]
+fn rename_preserves_contents_and_rejects_collisions() -> io::Result<()> {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("tekst-rename-{}", std::process::id()));
+    fs::create_dir(&dir)?;
+    let source = dir.join("original.txt");
+    let taken = dir.join("taken.txt");
+    let target = dir.join("renamed.md");
+    fs::write(&source, "original")?;
+    fs::write(&taken, "existing")?;
+    assert!(rename_exclusive(&source, &taken).is_err());
+    assert_eq!(fs::read_to_string(&taken)?, "existing");
+    rename_exclusive(&source, &target)?;
+    assert!(!source.exists());
+    assert_eq!(fs::read_to_string(&target)?, "original");
+    fs::remove_file(taken)?;
+    fs::remove_file(target)?;
+    fs::remove_dir(dir)
+}

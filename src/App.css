@@ -379,8 +379,9 @@ button {
 	white-space: nowrap;
 }
 
+.rename-file,
 .sidebar-header button,
-.new-file-form button {
+.file-name-form button {
 	width: 26px;
 	height: 26px;
 	display: grid;
@@ -394,8 +395,9 @@ button {
 	cursor: pointer;
 }
 
+.rename-file:hover,
 .sidebar-header button:hover,
-.new-file-form button:hover,
+.file-name-form button:hover,
 .sidebar-empty button:hover {
 	background: #292e34;
 }
@@ -404,6 +406,7 @@ button {
 	flex-shrink: 0;
 }
 
+.rename-file svg,
 .sidebar-header svg {
 	width: 16px;
 	height: 16px;
@@ -414,7 +417,7 @@ button {
 	stroke-linejoin: round;
 }
 
-.new-file-form {
+.file-name-form {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto auto;
 	align-items: center;
@@ -422,7 +425,7 @@ button {
 	padding: 8px;
 }
 
-.new-file-form small {
+.file-name-form small {
 	grid-column: 1 / -1;
 	color: #ff9da5;
 	overflow-wrap: anywhere;
@@ -441,7 +444,7 @@ button {
 }
 
 .sidebar-search input,
-.new-file-form input {
+.file-name-form input {
 	min-width: 0;
 	height: 30px;
 	padding: 0 8px;
@@ -454,12 +457,12 @@ button {
 }
 
 .sidebar-search input:focus,
-.new-file-form input:focus {
+.file-name-form input:focus {
 	border-color: #7189dc;
 }
 
 .sidebar-search input::placeholder,
-.new-file-form input::placeholder {
+.file-name-form input::placeholder {
 	color: #747c86;
 }
 
@@ -535,6 +538,23 @@ button {
 	scrollbar-color: #343a40 transparent;
 }
 
+.file-tree-row {
+	position: relative;
+}
+.file-tree-row .rename-file {
+	position: absolute;
+	right: 4px;
+	top: 0;
+	height: 25px;
+	opacity: 0;
+}
+.file-tree-row:hover .rename-file,
+.file-tree-row:focus-within .rename-file {
+	opacity: 1;
+}
+.file-tree-row:has(.rename-file) .file-tree-item {
+	padding-right: 32px;
+}
 .file-tree-item {
 	width: 100%;
 	height: 25px;

@@ -2,7 +2,7 @@ import Editor, {type Monaco, type OnMount} from '@monaco-editor/react';
 import {getVersion} from '@tauri-apps/api/app';
 import {invoke} from '@tauri-apps/api/core';
 import {listen} from '@tauri-apps/api/event';
-import {join} from '@tauri-apps/api/path';
+import {dirname, join} from '@tauri-apps/api/path';
 import {getCurrentWebview, type DragDropEvent} from '@tauri-apps/api/webview';
 import {getCurrentWindow} from '@tauri-apps/api/window';
 import {open, save} from '@tauri-apps/plugin-dialog';
@@ -10,8 +10,8 @@ import {readDir, readTextFile, writeTextFile} from '@tauri-apps/plugin-fs';
 import {openUrl} from '@tauri-apps/plugin-opener';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import packageJson from '../package.json';
+import FileNameForm from './components/FileNameForm';
 import FileTree, {type FileTreeNode} from './components/FileTree';
-import NewFileForm from './components/NewFileForm';
 import QuickOpen, {type RecentFile} from './components/QuickOpen';
 import './App.css';
 
@@ -259,7 +259,9 @@ function App() {
 		DirectorySearchMatch[]
 	>([]);
 	const [directoryRoot, setDirectoryRoot] = useState<FileTreeNode | null>(null);
-	const [isNewFileOpen, setIsNewFileOpen] = useState(false);
+	const [fileAction, setFileAction] = useState<'create' | FileTreeNode | null>(
+		null,
+	);
 	const [recentFiles, setRecentFiles] = useState<RecentFile[]>([]);
 	const [isQuickOpenOpen, setIsQuickOpenOpen] = useState(false);
 	const [isAboutOpen, setIsAboutOpen] = useState(false);
@@ -347,7 +349,7 @@ function App() {
 					const content = await readTextFile(filePath);
 					const tab: EditorTab = {
 						id: crypto.randomUUID(),
-						modelPath: `file://${filePath.replaceAll('\\', '/')}`,
+						modelPath: `inmemory://tekst/${crypto.randomUUID()}/${encodeURIComponent(fileNameFromPath(filePath))}`,
 						filePath,
 						name: fileNameFromPath(filePath),
 						initialContent: content,
@@ -387,7 +389,7 @@ function App() {
 		const node = await createTreeNode(directoryRoot.path, name, false);
 		await writeTextFile(node.path, EMPTY_DOCUMENT, {createNew: true});
 
-		setIsNewFileOpen(false);
+		setFileAction(null);
 		setDirectoryRoot(root => {
 			if (root?.path !== directoryRoot.path || !root.children) return root;
 			const siblings = root.children.filter(child => child.path !== node.path);
@@ -395,6 +397,43 @@ function App() {
 		});
 		await openPaths([node.path]);
 		editorRef.current?.focus();
+	};
+
+	const renameFile = async (node: FileTreeNode, name: string) => {
+		const parent = await dirname(node.path);
+		const path = await join(parent, name);
+		if (tabs.some(tab => tab.filePath === path))
+			throw new Error('That file is already open.');
+		await invoke('rename_file', {path: node.path, name});
+		setFileAction(current => (current === node ? null : current));
+		setDirectoryRoot(root => {
+			if (!root) return root;
+			return updateTreeNode([root], parent, folder => ({
+				...folder,
+				children:
+					folder.children &&
+					sortDirectoryNodes(
+						folder.children.map(child =>
+							child.path === node.path ? {...child, path, name} : child,
+						),
+					),
+			}))[0];
+		});
+		setTabs(current =>
+			current.map(tab =>
+				tab.filePath === node.path
+					? {...tab, filePath: path, name, language: languageFromPath(path)}
+					: tab,
+			),
+		);
+		setRecentFiles(files =>
+			files.some(file => file.path === node.path)
+				? files
+						.filter(file => file.path !== path)
+						.map(file => (file.path === node.path ? {path, name} : file))
+				: files,
+		);
+		setStatus(`Renamed ${node.name} to ${name}`);
 	};
 
 	const openFiles = useCallback(async () => {
@@ -417,7 +456,7 @@ function App() {
 			setIsSidebarOpen(true);
 			setStatus(`Loading ${fileNameFromPath(path)}…`);
 			const children = await readDirectoryNodes(path);
-			setIsNewFileOpen(false);
+			setFileAction(null);
 			setDirectoryRoot({
 				path,
 				name: fileNameFromPath(path),
@@ -437,6 +476,7 @@ function App() {
 			const selected = await open({
 				multiple: false,
 				directory: true,
+				recursive: true,
 				title: 'Open folder',
 			});
 			if (typeof selected !== 'string') return;
@@ -1557,7 +1597,7 @@ function App() {
 							<button
 								type="button"
 								onClick={() => {
-									setIsNewFileOpen(false);
+									setFileAction(null);
 									setSidebarMode(mode =>
 										mode === 'files' ? 'search' : 'files',
 									);
@@ -1589,8 +1629,12 @@ function App() {
 									type="button"
 									title={`New file in ${directoryRoot.path}`}
 									aria-label="New file in folder"
-									aria-expanded={isNewFileOpen}
-									onClick={() => setIsNewFileOpen(isOpen => !isOpen)}
+									aria-expanded={fileAction === 'create'}
+									onClick={() =>
+										setFileAction(action =>
+											action === 'create' ? null : 'create',
+										)
+									}
 								>
 									<svg aria-hidden="true" viewBox="0 0 16 16">
 										<path d="M3 1.5h6l4 4v9H3zM9 1.5v4h4M6 10h4M8 8v4" />
@@ -1610,10 +1654,18 @@ function App() {
 								</button>
 							)}
 						</div>
-						{isNewFileOpen && (
-							<NewFileForm
-								onCreate={createFileInDirectory}
-								onCancel={() => setIsNewFileOpen(false)}
+						{fileAction && (
+							<FileNameForm
+								key={fileAction === 'create' ? 'create' : fileAction.path}
+								initialName={
+									fileAction === 'create' ? undefined : fileAction.name
+								}
+								onConfirm={
+									fileAction === 'create'
+										? createFileInDirectory
+										: name => renameFile(fileAction, name)
+								}
+								onCancel={() => setFileAction(null)}
 							/>
 						)}
 						{sidebarMode === 'search' ? (
@@ -1657,6 +1709,7 @@ function App() {
 						) : directoryRoot?.children ? (
 							<FileTree
 								nodes={directoryRoot.children}
+								onRenameFile={setFileAction}
 								onOpenFile={path => void openPaths([path])}
 								onToggleDirectory={path => void toggleDirectory(path)}
 								selectedPath={activeTab?.filePath ?? null}

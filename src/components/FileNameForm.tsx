@@ -1,0 +1,92 @@
+import {useState} from 'react';
+
+type FileNameFormProps = {
+	initialName?: string;
+	onConfirm: (name: string) => Promise<void>;
+	onCancel: () => void;
+};
+
+function FileNameForm({
+	initialName = '',
+	onConfirm,
+	onCancel,
+}: FileNameFormProps) {
+	const [name, setName] = useState(initialName);
+	const action = initialName ? 'Rename file' : 'Create file';
+	const [error, setError] = useState('');
+	const [isSubmitting, setIsSubmitting] = useState(false);
+
+	const submit = async () => {
+		const fileName = name.trim();
+		if (
+			!fileName ||
+			fileName === '.' ||
+			fileName === '..' ||
+			/[\\/:]/.test(fileName)
+		) {
+			setError('Enter a file name without a path.');
+			return;
+		}
+
+		if (fileName === initialName) {
+			onCancel();
+			return;
+		}
+		setIsSubmitting(true);
+		try {
+			await onConfirm(fileName);
+		} catch (error) {
+			setError(`Could not ${action.toLowerCase()}: ${String(error)}`);
+			setIsSubmitting(false);
+		}
+	};
+
+	return (
+		<form
+			className="file-name-form"
+			onSubmit={event => {
+				event.preventDefault();
+				if (!isSubmitting) void submit();
+			}}
+			onKeyDown={event => {
+				if (!isSubmitting && event.key === 'Escape') onCancel();
+			}}
+		>
+			<input
+				autoFocus
+				aria-label={initialName ? `Rename ${initialName}` : 'New file name'}
+				onFocus={event => {
+					const dot = name.lastIndexOf('.');
+					event.currentTarget.setSelectionRange(0, dot > 0 ? dot : name.length);
+				}}
+				placeholder="File name"
+				value={name}
+				readOnly={isSubmitting}
+				onChange={event => {
+					setName(event.target.value);
+					setError('');
+				}}
+			/>
+			<button
+				type="submit"
+				disabled={isSubmitting}
+				title={action}
+				aria-label={action}
+			>
+				✓
+			</button>
+			<button
+				type="button"
+				disabled={isSubmitting}
+				title="Cancel"
+				aria-label="Cancel"
+				onClick={onCancel}
+			>
+				×
+			</button>
+			{error && <small role="alert">{error}</small>}
+		</form>
+	);
+}
+
+export default FileNameForm;

@@ -11,6 +11,7 @@ export type FileTreeNode = {
 
 type FileTreeProps = {
 	nodes: FileTreeNode[];
+	onRenameFile: (node: FileTreeNode) => void;
 	onOpenFile: (path: string) => void;
 	onToggleDirectory: (path: string) => void;
 	selectedPath: string | null;
@@ -24,6 +25,7 @@ type FileTreeItemProps = Omit<FileTreeProps, 'nodes'> & {
 const FileTreeItem = memo(function FileTreeItem({
 	node,
 	depth,
+	onRenameFile,
 	onOpenFile,
 	onToggleDirectory,
 	selectedPath,
@@ -44,28 +46,51 @@ const FileTreeItem = memo(function FileTreeItem({
 			aria-expanded={node.isDirectory ? node.isExpanded : undefined}
 			aria-selected={node.isDirectory ? undefined : isSelected}
 		>
-			<button
-				className={`file-tree-item${isSelected ? ' selected' : ''}`}
-				type="button"
-				onClick={handleClick}
-				title={node.path}
-				style={{paddingLeft: 10 + depth * 14}}
-			>
-				<span className="file-tree-chevron" aria-hidden="true">
-					{node.isDirectory
-						? node.isLoading
-							? '···'
-							: node.isExpanded
-								? '⌄'
-								: '›'
-						: ''}
-				</span>
-				<span
-					className={`file-tree-icon ${node.isDirectory ? 'directory' : 'file'}`}
-					aria-hidden="true"
-				/>
-				<span className="file-tree-name">{node.name}</span>
-			</button>
+			<div className="file-tree-row">
+				<button
+					className={`file-tree-item${isSelected ? ' selected' : ''}`}
+					type="button"
+					onClick={handleClick}
+					onKeyDown={event => {
+						if (node.isDirectory || event.key !== 'F2') {
+							return;
+						}
+
+						event.preventDefault();
+						onRenameFile(node);
+					}}
+					title={node.path}
+					style={{paddingLeft: 10 + depth * 14}}
+				>
+					<span className="file-tree-chevron" aria-hidden="true">
+						{node.isDirectory
+							? node.isLoading
+								? '···'
+								: node.isExpanded
+									? '⌄'
+									: '›'
+							: ''}
+					</span>
+					<span
+						className={`file-tree-icon ${node.isDirectory ? 'directory' : 'file'}`}
+						aria-hidden="true"
+					/>
+					<span className="file-tree-name">{node.name}</span>
+				</button>
+				{!node.isDirectory && (
+					<button
+						type="button"
+						className="rename-file"
+						title="Rename file (F2)"
+						aria-label={`Rename ${node.name}`}
+						onClick={() => onRenameFile(node)}
+					>
+						<svg aria-hidden="true" viewBox="0 0 16 16">
+							<path d="M2 14l3.5-.8 8.2-8.2a1.9 1.9 0 0 0-2.7-2.7L2.8 10.5zM9.5 3.8l2.7 2.7" />
+						</svg>
+					</button>
+				)}
+			</div>
 
 			{node.isDirectory && node.isExpanded && node.children && (
 				<div role="group">
@@ -74,6 +99,7 @@ const FileTreeItem = memo(function FileTreeItem({
 							key={child.path}
 							node={child}
 							depth={depth + 1}
+							onRenameFile={onRenameFile}
 							onOpenFile={onOpenFile}
 							onToggleDirectory={onToggleDirectory}
 							selectedPath={selectedPath}
@@ -95,6 +121,7 @@ const FileTreeItem = memo(function FileTreeItem({
 
 function FileTree({
 	nodes,
+	onRenameFile,
 	onOpenFile,
 	onToggleDirectory,
 	selectedPath,
@@ -106,6 +133,7 @@ function FileTree({
 					key={node.path}
 					node={node}
 					depth={0}
+					onRenameFile={onRenameFile}
 					onOpenFile={onOpenFile}
 					onToggleDirectory={onToggleDirectory}
 					selectedPath={selectedPath}
