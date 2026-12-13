@@ -15,6 +15,7 @@ import {
 import {openUrl} from '@tauri-apps/plugin-opener';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import packageJson from '../package.json';
+import DeleteDialog from './components/DeleteDialog';
 import FileNameForm from './components/FileNameForm';
 import FileTree, {
 	NewFolderButton,
@@ -28,7 +29,7 @@ type EditorTab = {
 	modelPath: string;
 	filePath: string | null;
 	name: string;
-	initialContent: string;
+	initialContent: string | null;
 	content: string;
 	language: string;
 	dirty: boolean;
@@ -216,6 +217,14 @@ async function readDirectoryNodes(path: string): Promise<FileTreeNode[]> {
 	return sortDirectoryNodes(nodes);
 }
 
+function includesPath(node: FileTreeNode, path: string | null) {
+	return (
+		path !== null &&
+		(path === node.path ||
+			(node.isDirectory && path.startsWith(node.path + sep())))
+	);
+}
+
 function findTreeNode(
 	nodes: FileTreeNode[],
 	path: string,
@@ -272,6 +281,7 @@ function App() {
 		DirectorySearchMatch[]
 	>([]);
 	const [directoryRoot, setDirectoryRoot] = useState<FileTreeNode | null>(null);
+	const [pendingDelete, setPendingDelete] = useState<FileTreeNode | null>(null);
 	const [fileAction, setFileAction] = useState<FileAction | null>(null);
 	const [recentFiles, setRecentFiles] = useState<RecentFile[]>([]);
 	const [isQuickOpenOpen, setIsQuickOpenOpen] = useState(false);
@@ -453,13 +463,10 @@ function App() {
 		const directory = destination?.path ?? parent;
 		const path = await join(directory, name);
 		if (path === node.path) return;
-		const separator = sep();
-		const matches = (candidate: string, base: string) =>
-			candidate === base ||
-			(node.isDirectory && candidate.startsWith(base + separator));
-		const newPath = (old: string) => path + old.slice(node.path.length);
-		if (tabs.some(tab => tab.filePath && matches(tab.filePath, path)))
+		const target = {...node, path};
+		if (tabs.some(tab => includesPath(target, tab.filePath)))
 			throw new Error('A file at the destination is already open.');
+		const newPath = (old: string) => path + old.slice(node.path.length);
 		// Keep the moved subtree intact when opening a destination for the first time.
 		const siblings =
 			destination?.children === null ? await readDirectoryNodes(directory) : [];
@@ -481,7 +488,7 @@ function App() {
 		setFileAction(current => {
 			if (!current || current.kind === 'create') return current;
 			const entry = current.kind === 'rename' ? current.node : current.parent;
-			return matches(entry.path, node.path) ? null : current;
+			return includesPath(node, entry.path) ? null : current;
 		});
 		setDirectoryRoot(root => {
 			if (!root || root.path !== directoryRoot?.path) return root;
@@ -502,14 +509,14 @@ function App() {
 		});
 		setTabs(current =>
 			current.map(tab => {
-				if (!tab.filePath || !matches(tab.filePath, node.path)) return tab;
+				if (!tab.filePath || !includesPath(node, tab.filePath)) return tab;
 				if (node.isDirectory) return {...tab, filePath: newPath(tab.filePath)};
 				return {...tab, filePath: path, name, language: languageFromPath(path)};
 			}),
 		);
 		setRecentFiles(files => {
 			const updated = files.map(file =>
-				matches(file.path, node.path)
+				includesPath(node, file.path)
 					? {
 							...file,
 							path: newPath(file.path),
@@ -816,6 +823,56 @@ function App() {
 		[activeTabId, tabs],
 	);
 
+	const deleteEntry = async (node: FileTreeNode) => {
+		if (
+			!directoryRoot ||
+			!findTreeNode(directoryRoot.children ?? [], node.path)
+		) {
+			throw new Error('The item is no longer in the open folder.');
+		}
+		const parent = await dirname(node.path);
+		await invoke('trash_entry', {
+			root: directoryRoot.path,
+			path: node.path,
+			isDirectory: node.isDirectory,
+		});
+		setDirectoryRoot(root => {
+			if (!root || root.path !== directoryRoot.path) return root;
+			return updateTreeNode([root], parent, folder => ({
+				...folder,
+				children:
+					folder.children?.filter(child => child.path !== node.path) ?? null,
+			}))[0];
+		});
+		setRecentFiles(files =>
+			files.filter(file => !includesPath(node, file.path)),
+		);
+		performCloseTabs(
+			tabs
+				.filter(tab => !tab.dirty && includesPath(node, tab.filePath))
+				.map(tab => tab.id),
+		);
+		// Keep unsaved buffers independent of the deleted path until Save As.
+		setTabs(current =>
+			current.map(tab =>
+				includesPath(node, tab.filePath)
+					? {...tab, filePath: null, initialContent: null, dirty: true}
+					: tab,
+			),
+		);
+		setFileAction(current => {
+			if (!current || current.kind === 'create') return current;
+			return includesPath(
+				node,
+				current.kind === 'rename' ? current.node.path : current.parent.path,
+			)
+				? null
+				: current;
+		});
+		setPendingDelete(null);
+		setStatus(`Moved ${node.name} to trash`);
+	};
+
 	const savePendingTabsAndClose = useCallback(async () => {
 		if (!pendingTabClose) return;
 
@@ -970,6 +1027,7 @@ function App() {
 
 	useEffect(() => {
 		const handleKeyDown = (event: KeyboardEvent) => {
+			if (pendingDelete) return;
 			if (openAppMenu) {
 				if (event.key === 'ArrowDown') {
 					event.preventDefault();
@@ -1051,6 +1109,7 @@ function App() {
 	}, [
 		activeTab,
 		closeTabs,
+		pendingDelete,
 		createNewFile,
 		moveAppMenuFocus,
 		openAppMenu,
@@ -1067,7 +1126,7 @@ function App() {
 		let unlisten: (() => void) | undefined;
 
 		void listen('close-tab', () => {
-			if (activeTab) closeTabs([activeTab.id]);
+			if (activeTab && !pendingDelete) closeTabs([activeTab.id]);
 		}).then(stopListening => {
 			if (isDisposed) {
 				stopListening();
@@ -1081,7 +1140,7 @@ function App() {
 			isDisposed = true;
 			unlisten?.();
 		};
-	}, [activeTab, closeTabs]);
+	}, [activeTab, closeTabs, pendingDelete]);
 
 	useEffect(() => {
 		if (!tabContextMenu) return;
@@ -1203,6 +1262,7 @@ function App() {
 	useEffect(() => {
 		if (!('__TAURI_INTERNALS__' in globalThis)) return;
 
+		if (pendingDelete) return;
 		let isDisposed = false;
 		let unlisten: (() => void) | undefined;
 
@@ -1246,7 +1306,7 @@ function App() {
 			isDisposed = true;
 			unlisten?.();
 		};
-	}, [openDroppedPaths]);
+	}, [openDroppedPaths, pendingDelete]);
 
 	useEffect(() => {
 		if (!('__TAURI_INTERNALS__' in globalThis)) return;
@@ -1281,6 +1341,16 @@ function App() {
 				onRemove={removeRecentFile}
 				onSelect={path => void openPaths([path])}
 			/>
+			{pendingDelete && (
+				<DeleteDialog
+					node={pendingDelete}
+					hasUnsavedChanges={tabs.some(
+						tab => tab.dirty && includesPath(pendingDelete, tab.filePath),
+					)}
+					onCancel={() => setPendingDelete(null)}
+					onConfirm={() => deleteEntry(pendingDelete)}
+				/>
+			)}
 			{isAboutOpen && (
 				<div className="confirm-dialog-backdrop" role="presentation">
 					<section
@@ -1840,6 +1910,7 @@ function App() {
 								onMove={moveEntry}
 								nodes={directoryRoot.children}
 								onNewFolder={toggleNewFolder}
+								onDelete={setPendingDelete}
 								onRename={node => setFileAction({kind: 'rename', node})}
 								onOpenFile={path => void openPaths([path])}
 								onToggleDirectory={path => void toggleDirectory(path)}
@@ -2043,7 +2114,7 @@ function App() {
 						{activeTab && (
 							<Editor
 								path={activeTab.modelPath}
-								defaultValue={activeTab.initialContent}
+								defaultValue={activeTab.initialContent ?? activeTab.content}
 								defaultLanguage={activeTab.language}
 								language={activeTab.language}
 								theme="tekst-dark"

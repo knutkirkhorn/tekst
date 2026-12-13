@@ -46,6 +46,7 @@ type FileTreeProps = {
 	nodes: FileTreeNode[];
 	onMove: (node: FileTreeNode, directory: string) => void;
 	onNewFolder: (node: FileTreeNode) => void;
+	onDelete: (node: FileTreeNode) => void;
 	onRename: (node: FileTreeNode) => void;
 	onOpenFile: (path: string) => void;
 	onToggleDirectory: (path: string) => void;
@@ -66,6 +67,7 @@ const FileTreeItem = memo(function FileTreeItem({
 	depth,
 	onStartDrag,
 	onNewFolder,
+	onDelete,
 	onRename,
 	onOpenFile,
 	onToggleDirectory,
@@ -99,12 +101,17 @@ const FileTreeItem = memo(function FileTreeItem({
 					}
 					onClick={handleClick}
 					onKeyDown={event => {
-						if (node.isLoading || event.key !== 'F2') {
+						if (
+							node.isLoading ||
+							event.repeat ||
+							(event.key !== 'F2' && event.key !== 'Delete')
+						) {
 							return;
 						}
 
 						event.preventDefault();
-						onRename(node);
+						if (event.key === 'Delete') onDelete(node);
+						else onRename(node);
 					}}
 					title={node.path}
 					style={{paddingLeft: 10 + depth * 14}}
@@ -153,6 +160,20 @@ const FileTreeItem = memo(function FileTreeItem({
 						<path d="M2 14l3.5-.8 8.2-8.2a1.9 1.9 0 0 0-2.7-2.7L2.8 10.5zM9.5 3.8l2.7 2.7" />
 					</svg>
 				</button>
+				<button
+					type="button"
+					className="tree-action delete-entry"
+					disabled={node.isLoading}
+					title={
+						node.isDirectory ? 'Delete folder (Delete)' : 'Delete file (Delete)'
+					}
+					aria-label={`Delete ${node.name}`}
+					onClick={() => onDelete(node)}
+				>
+					<svg aria-hidden="true" viewBox="0 0 16 16">
+						<path d="M2 4h12M6 4V2h4v2M3.5 4l1 10h7l1-10M6.5 7v4M9.5 7v4" />
+					</svg>
+				</button>
 			</div>
 
 			{node.isDirectory && node.isExpanded && node.children && (
@@ -164,6 +185,7 @@ const FileTreeItem = memo(function FileTreeItem({
 							depth={depth + 1}
 							onStartDrag={onStartDrag}
 							onNewFolder={onNewFolder}
+							onDelete={onDelete}
 							onRename={onRename}
 							onOpenFile={onOpenFile}
 							onToggleDirectory={onToggleDirectory}
@@ -205,6 +227,7 @@ function FileTree({
 	nodes,
 	onMove,
 	onNewFolder,
+	onDelete,
 	onRename,
 	onOpenFile,
 	onToggleDirectory,
@@ -315,6 +338,7 @@ function FileTree({
 					depth={0}
 					onStartDrag={startDrag}
 					onNewFolder={onNewFolder}
+					onDelete={onDelete}
 					onRename={onRename}
 					onOpenFile={onOpenFile}
 					onToggleDirectory={onToggleDirectory}

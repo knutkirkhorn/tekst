@@ -64,6 +64,7 @@ fn search_directory(root: String, query: String) -> Result<Vec<DirectorySearchMa
     Ok(matches)
 }
 
+mod recycle;
 mod rename;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -74,6 +75,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             search_directory,
+            recycle::trash_entry,
             rename::rename_entry
         ])
         .setup(|app| {

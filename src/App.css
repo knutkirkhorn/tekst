@@ -179,6 +179,16 @@ button {
 	box-shadow: 0 18px 48px rgb(0 0 0 / 52%);
 }
 
+dialog.confirm-dialog {
+	color: inherit;
+	overflow-wrap: anywhere;
+}
+dialog.confirm-dialog::backdrop {
+	background: rgb(0 0 0 / 38%);
+}
+.confirm-dialog [role='alert'] {
+	color: #ff9da5;
+}
 .confirm-dialog h2,
 .confirm-dialog p {
 	margin: 0;
@@ -571,11 +581,20 @@ button {
 	height: 25px;
 	opacity: 0;
 }
-.file-tree-row .new-subfolder {
+.file-tree-row .tree-action:not(.delete-entry) {
 	right: 30px;
 }
-.file-tree-row:has(.new-subfolder):is(:hover, :focus-within) .file-tree-item {
+.file-tree-row .tree-action.new-subfolder {
+	right: 56px;
+}
+.file-tree-row .delete-entry:hover {
+	color: #ff9da5;
+}
+.file-tree-row:is(:hover, :focus-within) .file-tree-item {
 	padding-right: 58px;
+}
+.file-tree-row:has(.new-subfolder):is(:hover, :focus-within) .file-tree-item {
+	padding-right: 84px;
 }
 .file-tree-row:hover .tree-action,
 .file-tree-row:focus-within .tree-action {
