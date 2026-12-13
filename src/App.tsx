@@ -11,6 +11,7 @@ import {openUrl} from '@tauri-apps/plugin-opener';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import packageJson from '../package.json';
 import FileTree, {type FileTreeNode} from './components/FileTree';
+import NewFileForm from './components/NewFileForm';
 import QuickOpen, {type RecentFile} from './components/QuickOpen';
 import './App.css';
 
@@ -169,26 +170,37 @@ function nextUntitledSequence(tabs: EditorTab[]) {
 	return sequence;
 }
 
-async function readDirectoryNodes(path: string): Promise<FileTreeNode[]> {
-	const entries = await readDir(path);
-	const nodes = await Promise.all(
-		entries.map(async entry => ({
-			path: await join(path, entry.name),
-			name: entry.name,
-			isDirectory: entry.isDirectory,
-			isExpanded: false,
-			isLoading: false,
-			children: null,
-		})),
-	);
+async function createTreeNode(
+	parent: string,
+	name: string,
+	isDirectory: boolean,
+): Promise<FileTreeNode> {
+	return {
+		path: await join(parent, name),
+		name,
+		isDirectory,
+		isExpanded: false,
+		isLoading: false,
+		children: null,
+	};
+}
 
-	// Sorting this newly created local array in place avoids requiring ES2023.
+function sortDirectoryNodes(nodes: FileTreeNode[]) {
+	// Sort fresh arrays in place to avoid requiring ES2023
 	// eslint-disable-next-line unicorn/no-array-sort
 	return nodes.sort(
 		(left, right) =>
 			Number(right.isDirectory) - Number(left.isDirectory) ||
 			left.name.localeCompare(right.name, undefined, {sensitivity: 'base'}),
 	);
+}
+
+async function readDirectoryNodes(path: string): Promise<FileTreeNode[]> {
+	const entries = await readDir(path);
+	const nodes = await Promise.all(
+		entries.map(entry => createTreeNode(path, entry.name, entry.isDirectory)),
+	);
+	return sortDirectoryNodes(nodes);
 }
 
 function findTreeNode(
@@ -247,6 +259,7 @@ function App() {
 		DirectorySearchMatch[]
 	>([]);
 	const [directoryRoot, setDirectoryRoot] = useState<FileTreeNode | null>(null);
+	const [isNewFileOpen, setIsNewFileOpen] = useState(false);
 	const [recentFiles, setRecentFiles] = useState<RecentFile[]>([]);
 	const [isQuickOpenOpen, setIsQuickOpenOpen] = useState(false);
 	const [isAboutOpen, setIsAboutOpen] = useState(false);
@@ -369,6 +382,21 @@ function App() {
 		[rememberRecentFile, tabs],
 	);
 
+	const createFileInDirectory = async (name: string) => {
+		if (!directoryRoot) return;
+		const node = await createTreeNode(directoryRoot.path, name, false);
+		await writeTextFile(node.path, EMPTY_DOCUMENT, {createNew: true});
+
+		setIsNewFileOpen(false);
+		setDirectoryRoot(root => {
+			if (root?.path !== directoryRoot.path || !root.children) return root;
+			const siblings = root.children.filter(child => child.path !== node.path);
+			return {...root, children: sortDirectoryNodes([...siblings, node])};
+		});
+		await openPaths([node.path]);
+		editorRef.current?.focus();
+	};
+
 	const openFiles = useCallback(async () => {
 		try {
 			const selected = await open({
@@ -389,6 +417,7 @@ function App() {
 			setIsSidebarOpen(true);
 			setStatus(`Loading ${fileNameFromPath(path)}…`);
 			const children = await readDirectoryNodes(path);
+			setIsNewFileOpen(false);
 			setDirectoryRoot({
 				path,
 				name: fileNameFromPath(path),
@@ -1528,11 +1557,12 @@ function App() {
 							<button
 								className="sidebar-mode-toggle"
 								type="button"
-								onClick={() =>
+								onClick={() => {
+									setIsNewFileOpen(false);
 									setSidebarMode(mode =>
 										mode === 'files' ? 'search' : 'files',
-									)
-								}
+									);
+								}}
 								title={
 									sidebarMode === 'files'
 										? 'Search open files'
@@ -1546,6 +1576,17 @@ function App() {
 							>
 								{sidebarMode === 'files' ? '⌕' : '←'}
 							</button>
+							{sidebarMode === 'files' && directoryRoot && (
+								<button
+									className="new-file-trigger"
+									type="button"
+									title={`New file in ${directoryRoot.path}`}
+									aria-expanded={isNewFileOpen}
+									onClick={() => setIsNewFileOpen(isOpen => !isOpen)}
+								>
+									New file
+								</button>
+							)}
 							{sidebarMode === 'files' && (
 								<button
 									type="button"
@@ -1553,10 +1594,26 @@ function App() {
 									title="Open folder"
 									aria-label="Open folder"
 								>
-									+
+									<svg
+										aria-hidden="true"
+										width="16"
+										height="16"
+										viewBox="0 0 16 16"
+										fill="none"
+										stroke="currentColor"
+										strokeLinejoin="round"
+									>
+										<path d="M1.5 3h5l2 2h6v8h-13z" />
+									</svg>
 								</button>
 							)}
 						</div>
+						{isNewFileOpen && (
+							<NewFileForm
+								onCreate={createFileInDirectory}
+								onCancel={() => setIsNewFileOpen(false)}
+							/>
+						)}
 						{sidebarMode === 'search' ? (
 							<div className="sidebar-search">
 								<input

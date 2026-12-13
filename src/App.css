@@ -379,7 +379,8 @@ button {
 	white-space: nowrap;
 }
 
-.sidebar-header button {
+.sidebar-header button,
+.new-file-form button {
 	width: 26px;
 	height: 26px;
 	display: grid;
@@ -394,6 +395,7 @@ button {
 }
 
 .sidebar-header button:hover,
+.new-file-form button:hover,
 .sidebar-empty button:hover {
 	background: #292e34;
 }
@@ -401,6 +403,27 @@ button {
 .sidebar-header .sidebar-mode-toggle {
 	font-size: 22px;
 	line-height: 1;
+}
+
+.sidebar-header .new-file-trigger {
+	width: auto;
+	padding: 0 6px;
+	font-size: 12px;
+	white-space: nowrap;
+}
+
+.new-file-form {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto auto;
+	align-items: center;
+	gap: 4px;
+	padding: 8px;
+}
+
+.new-file-form small {
+	grid-column: 1 / -1;
+	color: #ff9da5;
+	overflow-wrap: anywhere;
 }
 
 .sidebar-search {
@@ -412,8 +435,13 @@ button {
 
 .sidebar-search input {
 	width: calc(100% - 16px);
-	height: 30px;
 	margin: 8px;
+}
+
+.sidebar-search input,
+.new-file-form input {
+	min-width: 0;
+	height: 30px;
 	padding: 0 8px;
 	border: 1px solid #414850;
 	border-radius: 4px;
@@ -423,11 +451,13 @@ button {
 	font: inherit;
 }
 
-.sidebar-search input:focus {
+.sidebar-search input:focus,
+.new-file-form input:focus {
 	border-color: #7189dc;
 }
 
-.sidebar-search input::placeholder {
+.sidebar-search input::placeholder,
+.new-file-form input::placeholder {
 	color: #747c86;
 }
 
