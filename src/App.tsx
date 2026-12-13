@@ -2,7 +2,7 @@ import Editor, {type Monaco, type OnMount} from '@monaco-editor/react';
 import {getVersion} from '@tauri-apps/api/app';
 import {invoke} from '@tauri-apps/api/core';
 import {listen} from '@tauri-apps/api/event';
-import {dirname, join} from '@tauri-apps/api/path';
+import {dirname, join, sep} from '@tauri-apps/api/path';
 import {getCurrentWebview, type DragDropEvent} from '@tauri-apps/api/webview';
 import {getCurrentWindow} from '@tauri-apps/api/window';
 import {open, save} from '@tauri-apps/plugin-dialog';
@@ -37,7 +37,7 @@ type EditorTab = {
 type FileAction =
 	| {kind: 'create'}
 	| {kind: 'folder'; parent: FileTreeNode}
-	| {kind: 'rename'; file: FileTreeNode};
+	| {kind: 'rename'; node: FileTreeNode};
 
 type SidebarMode = 'files' | 'search';
 
@@ -444,7 +444,7 @@ function App() {
 		editorRef.current?.focus();
 	};
 
-	const relocateFile = async (
+	const relocateEntry = async (
 		node: FileTreeNode,
 		name: string,
 		destination?: FileTreeNode,
@@ -453,20 +453,36 @@ function App() {
 		const directory = destination?.path ?? parent;
 		const path = await join(directory, name);
 		if (path === node.path) return;
-		if (tabs.some(tab => tab.filePath === path))
-			throw new Error('That file is already open.');
-		await invoke('rename_file', {
+		const separator = sep();
+		const matches = (candidate: string, base: string) =>
+			candidate === base ||
+			(node.isDirectory && candidate.startsWith(base + separator));
+		const newPath = (old: string) => path + old.slice(node.path.length);
+		if (tabs.some(tab => tab.filePath && matches(tab.filePath, path)))
+			throw new Error('A file at the destination is already open.');
+		await invoke('rename_entry', {
 			path: node.path,
 			name,
 			directory: destination?.path,
+			isDirectory: node.isDirectory,
 		});
+
+		function rebase(entry: FileTreeNode): FileTreeNode {
+			return {
+				...entry,
+				path: newPath(entry.path),
+				isLoading: false,
+				children: entry.children?.map(child => rebase(child)) ?? null,
+			};
+		}
 		setFileAction(current =>
-			current?.kind === 'rename' && current.file.path === node.path
+			current?.kind === 'rename' && current.node.path === node.path
 				? null
 				: current,
 		);
 		setDirectoryRoot(root => {
 			if (!root || root.path !== directoryRoot?.path) return root;
+			const current = findTreeNode([root], node.path) ?? node;
 			const removed = updateTreeNode([root], parent, folder => ({
 				...folder,
 				children:
@@ -479,24 +495,32 @@ function App() {
 					folder.children &&
 					sortDirectoryNodes([
 						...folder.children.filter(child => child.path !== path),
-						{...node, path, name},
+						{...rebase(current), name},
 					]),
 			}))[0];
 		});
 		setTabs(current =>
-			current.map(tab =>
-				tab.filePath === node.path
-					? {...tab, filePath: path, name, language: languageFromPath(path)}
-					: tab,
-			),
+			current.map(tab => {
+				if (!tab.filePath || !matches(tab.filePath, node.path)) return tab;
+				if (node.isDirectory) return {...tab, filePath: newPath(tab.filePath)};
+				return {...tab, filePath: path, name, language: languageFromPath(path)};
+			}),
 		);
-		setRecentFiles(files =>
-			files.some(file => file.path === node.path)
-				? files
-						.filter(file => file.path !== path)
-						.map(file => (file.path === node.path ? {path, name} : file))
-				: files,
-		);
+		setRecentFiles(files => {
+			const updated = files.map(file =>
+				matches(file.path, node.path)
+					? {
+							...file,
+							path: newPath(file.path),
+							name: node.isDirectory ? file.name : name,
+						}
+					: file,
+			);
+			return updated.filter(
+				(file, index) =>
+					updated.findIndex(other => other.path === file.path) === index,
+			);
+		});
 		setStatus(
 			destination
 				? `Moved ${name} to ${destination.name}`
@@ -510,7 +534,7 @@ function App() {
 		const destination = findTreeNode([directoryRoot], directory);
 		if (!destination?.isDirectory || destination.isLoading) return;
 		try {
-			await relocateFile(node, node.name, destination);
+			await relocateEntry(node, node.name, destination);
 		} catch (error) {
 			setStatus(`Could not move ${node.name}: ${String(error)}`);
 		}
@@ -1746,7 +1770,7 @@ function App() {
 									fileAction.kind === 'folder'
 										? `folder:${fileAction.parent.path}`
 										: fileAction.kind === 'rename'
-											? fileAction.file.path
+											? fileAction.node.path
 											: 'create'
 								}
 								folderParent={
@@ -1754,16 +1778,19 @@ function App() {
 										? fileAction.parent.name
 										: undefined
 								}
+								renameFolder={
+									fileAction.kind === 'rename' && fileAction.node.isDirectory
+								}
 								initialName={
 									fileAction.kind === 'rename'
-										? fileAction.file.name
+										? fileAction.node.name
 										: undefined
 								}
 								onConfirm={name => {
 									if (fileAction.kind === 'folder')
 										return createFolder(fileAction.parent, name);
 									if (fileAction.kind === 'rename')
-										return relocateFile(fileAction.file, name);
+										return relocateEntry(fileAction.node, name);
 									return createFileInDirectory(name);
 								}}
 								onCancel={() => setFileAction(null)}
@@ -1813,7 +1840,7 @@ function App() {
 								onMoveFile={moveFile}
 								nodes={directoryRoot.children}
 								onNewFolder={toggleNewFolder}
-								onRenameFile={file => setFileAction({kind: 'rename', file})}
+								onRename={node => setFileAction({kind: 'rename', node})}
 								onOpenFile={path => void openPaths([path])}
 								onToggleDirectory={path => void toggleDirectory(path)}
 								selectedPath={activeTab?.filePath ?? null}

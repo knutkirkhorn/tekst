@@ -45,7 +45,7 @@ type FileTreeProps = {
 	nodes: FileTreeNode[];
 	onMoveFile: (node: FileTreeNode, directory: string) => void;
 	onNewFolder: (node: FileTreeNode) => void;
-	onRenameFile: (node: FileTreeNode) => void;
+	onRename: (node: FileTreeNode) => void;
 	onOpenFile: (path: string) => void;
 	onToggleDirectory: (path: string) => void;
 	selectedPath: string | null;
@@ -65,7 +65,7 @@ const FileTreeItem = memo(function FileTreeItem({
 	depth,
 	onStartDrag,
 	onNewFolder,
-	onRenameFile,
+	onRename,
 	onOpenFile,
 	onToggleDirectory,
 	selectedPath,
@@ -98,12 +98,12 @@ const FileTreeItem = memo(function FileTreeItem({
 					}
 					onClick={handleClick}
 					onKeyDown={event => {
-						if (node.isDirectory || event.key !== 'F2') {
+						if (node.isLoading || event.key !== 'F2') {
 							return;
 						}
 
 						event.preventDefault();
-						onRenameFile(node);
+						onRename(node);
 					}}
 					title={node.path}
 					style={{paddingLeft: 10 + depth * 14}}
@@ -133,25 +133,25 @@ const FileTreeItem = memo(function FileTreeItem({
 					/>
 					<span className="file-tree-name">{node.name}</span>
 				</button>
-				{node.isDirectory ? (
+				{node.isDirectory && (
 					<NewFolderButton
-						className="tree-action"
+						className="tree-action new-subfolder"
 						parent={node}
 						onClick={onNewFolder}
 					/>
-				) : (
-					<button
-						type="button"
-						className="tree-action"
-						title="Rename file (F2)"
-						aria-label={`Rename ${node.name}`}
-						onClick={() => onRenameFile(node)}
-					>
-						<svg aria-hidden="true" viewBox="0 0 16 16">
-							<path d="M2 14l3.5-.8 8.2-8.2a1.9 1.9 0 0 0-2.7-2.7L2.8 10.5zM9.5 3.8l2.7 2.7" />
-						</svg>
-					</button>
 				)}
+				<button
+					type="button"
+					className="tree-action"
+					disabled={node.isLoading}
+					title={node.isDirectory ? 'Rename folder (F2)' : 'Rename file (F2)'}
+					aria-label={`Rename ${node.name}`}
+					onClick={() => onRename(node)}
+				>
+					<svg aria-hidden="true" viewBox="0 0 16 16">
+						<path d="M2 14l3.5-.8 8.2-8.2a1.9 1.9 0 0 0-2.7-2.7L2.8 10.5zM9.5 3.8l2.7 2.7" />
+					</svg>
+				</button>
 			</div>
 
 			{node.isDirectory && node.isExpanded && node.children && (
@@ -163,7 +163,7 @@ const FileTreeItem = memo(function FileTreeItem({
 							depth={depth + 1}
 							onStartDrag={onStartDrag}
 							onNewFolder={onNewFolder}
-							onRenameFile={onRenameFile}
+							onRename={onRename}
 							onOpenFile={onOpenFile}
 							onToggleDirectory={onToggleDirectory}
 							selectedPath={selectedPath}
@@ -198,7 +198,7 @@ function FileTree({
 	nodes,
 	onMoveFile,
 	onNewFolder,
-	onRenameFile,
+	onRename,
 	onOpenFile,
 	onToggleDirectory,
 	selectedPath,
@@ -307,7 +307,7 @@ function FileTree({
 					depth={0}
 					onStartDrag={startDrag}
 					onNewFolder={onNewFolder}
-					onRenameFile={onRenameFile}
+					onRename={onRename}
 					onOpenFile={onOpenFile}
 					onToggleDirectory={onToggleDirectory}
 					selectedPath={selectedPath}

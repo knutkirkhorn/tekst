@@ -74,7 +74,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             search_directory,
-            rename::rename_file
+            rename::rename_entry
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]

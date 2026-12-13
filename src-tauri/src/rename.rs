@@ -2,20 +2,22 @@ use std::{io, path::Path};
 use tauri_plugin_fs::FsExt;
 
 #[tauri::command]
-pub fn rename_file(
+pub fn rename_entry(
     app: tauri::AppHandle,
     path: String,
     name: String,
     directory: Option<String>,
+    is_directory: bool,
 ) -> Result<(), String> {
     let source = Path::new(&path);
     if !source.is_absolute()
         || Path::new(&name).file_name() != Some(name.as_ref())
         || name.contains(['/', '\\', ':', '\0'])
     {
-        return Err("Enter a file name without a path.".into());
+        return Err("Enter a name without a path.".into());
     }
     let destination = match directory {
+        Some(_) if is_directory => return Err("Folders can only be renamed in place.".into()),
         Some(directory) => {
             let folder = Path::new(&directory);
             if !folder.is_absolute() || !folder.is_dir() {
@@ -28,18 +30,15 @@ pub fn rename_file(
     };
     let scope = app.fs_scope();
     if !scope.is_allowed(source) || !scope.is_allowed(&destination) {
-        return Err("File is outside the permitted folder.".into());
+        return Err("Path is outside the permitted folder.".into());
     }
-    if !source
-        .symlink_metadata()
-        .map_err(|e| e.to_string())?
-        .is_file()
-    {
-        return Err("Only regular files can be moved or renamed.".into());
+    let metadata = source.symlink_metadata().map_err(|e| e.to_string())?;
+    if (is_directory && !metadata.is_dir()) || (!is_directory && !metadata.is_file()) {
+        return Err("Expected a regular file or folder of the selected type.".into());
     }
     rename_exclusive(source, &destination).map_err(|error| {
         if error.kind() == io::ErrorKind::AlreadyExists {
-            "A file with that name already exists.".into()
+            "A file or folder with that name already exists.".into()
         } else {
             error.to_string()
         }
@@ -101,6 +100,16 @@ fn rename_preserves_contents_and_rejects_collisions() -> io::Result<()> {
     rename_exclusive(&source, &target)?;
     assert!(!source.exists());
     assert_eq!(fs::read_to_string(&target)?, "original");
+    let renamed = dir.join("renamed");
+    fs::create_dir(&renamed)?;
+    assert!(rename_exclusive(&folder, &renamed).is_err());
+    fs::remove_dir(&renamed)?;
+    rename_exclusive(&folder, &renamed)?;
+    assert_eq!(
+        fs::read_to_string(renamed.join("original.txt"))?,
+        "original"
+    );
+    rename_exclusive(&renamed, &folder)?;
     rename_exclusive(&target, &source)?;
     fs::remove_file(taken)?;
     fs::remove_file(source)?;

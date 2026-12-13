@@ -3,6 +3,7 @@ import {useState} from 'react';
 type FileNameFormProps = {
 	initialName?: string;
 	folderParent?: string;
+	renameFolder?: boolean;
 	onConfirm: (name: string) => Promise<void>;
 	onCancel: () => void;
 };
@@ -10,15 +11,13 @@ type FileNameFormProps = {
 function FileNameForm({
 	initialName = '',
 	folderParent,
+	renameFolder = false,
 	onConfirm,
 	onCancel,
 }: FileNameFormProps) {
 	const [name, setName] = useState(initialName);
-	const action = folderParent
-		? 'Create folder'
-		: initialName
-			? 'Rename file'
-			: 'Create file';
+	const kind = folderParent || renameFolder ? 'folder' : 'file';
+	const action = initialName ? `Rename ${kind}` : `Create ${kind}`;
 	const [error, setError] = useState('');
 	const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -30,11 +29,7 @@ function FileNameForm({
 			fileName === '..' ||
 			/[\\/:]/.test(fileName)
 		) {
-			setError(
-				folderParent
-					? 'Enter a folder name without a path.'
-					: 'Enter a file name without a path.',
-			);
+			setError(`Enter a ${kind} name without a path.`);
 			return;
 		}
 
@@ -73,11 +68,15 @@ function FileNameForm({
 				}
 				onFocus={event => {
 					if (!initialName) return;
-					const dot = name.lastIndexOf('.');
+					const dot = renameFolder ? -1 : name.lastIndexOf('.');
 					event.currentTarget.setSelectionRange(0, dot > 0 ? dot : name.length);
 				}}
 				placeholder={
-					folderParent ? `New folder in ${folderParent}` : 'File name'
+					folderParent
+						? `New folder in ${folderParent}`
+						: renameFolder
+							? 'Folder name'
+							: 'File name'
 				}
 				value={name}
 				readOnly={isSubmitting}
