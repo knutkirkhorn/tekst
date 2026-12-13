@@ -379,7 +379,7 @@ button {
 	white-space: nowrap;
 }
 
-.rename-file,
+.tree-action,
 .sidebar-header button,
 .file-name-form button {
 	width: 26px;
@@ -395,7 +395,7 @@ button {
 	cursor: pointer;
 }
 
-.rename-file:hover,
+.tree-action:hover,
 .sidebar-header button:hover,
 .file-name-form button:hover,
 .sidebar-empty button:hover {
@@ -406,7 +406,7 @@ button {
 	flex-shrink: 0;
 }
 
-.rename-file svg,
+.tree-action svg,
 .sidebar-header svg {
 	width: 16px;
 	height: 16px;
@@ -564,19 +564,16 @@ button {
 .file-tree-row {
 	position: relative;
 }
-.file-tree-row .rename-file {
+.file-tree-row .tree-action {
 	position: absolute;
 	right: 4px;
 	top: 0;
 	height: 25px;
 	opacity: 0;
 }
-.file-tree-row:hover .rename-file,
-.file-tree-row:focus-within .rename-file {
+.file-tree-row:hover .tree-action,
+.file-tree-row:focus-within .tree-action {
 	opacity: 1;
-}
-.file-tree-row:has(.rename-file) .file-tree-item {
-	padding-right: 32px;
 }
 .file-tree-item {
 	width: 100%;
@@ -584,7 +581,7 @@ button {
 	display: flex;
 	align-items: center;
 	gap: 5px;
-	padding-right: 8px;
+	padding-right: 32px;
 	border: 0;
 	background: transparent;
 	text-align: left;

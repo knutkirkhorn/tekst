@@ -2,17 +2,23 @@ import {useState} from 'react';
 
 type FileNameFormProps = {
 	initialName?: string;
+	folderParent?: string;
 	onConfirm: (name: string) => Promise<void>;
 	onCancel: () => void;
 };
 
 function FileNameForm({
 	initialName = '',
+	folderParent,
 	onConfirm,
 	onCancel,
 }: FileNameFormProps) {
 	const [name, setName] = useState(initialName);
-	const action = initialName ? 'Rename file' : 'Create file';
+	const action = folderParent
+		? 'Create folder'
+		: initialName
+			? 'Rename file'
+			: 'Create file';
 	const [error, setError] = useState('');
 	const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -24,7 +30,11 @@ function FileNameForm({
 			fileName === '..' ||
 			/[\\/:]/.test(fileName)
 		) {
-			setError('Enter a file name without a path.');
+			setError(
+				folderParent
+					? 'Enter a folder name without a path.'
+					: 'Enter a file name without a path.',
+			);
 			return;
 		}
 
@@ -54,12 +64,21 @@ function FileNameForm({
 		>
 			<input
 				autoFocus
-				aria-label={initialName ? `Rename ${initialName}` : 'New file name'}
+				aria-label={
+					folderParent
+						? 'New folder name'
+						: initialName
+							? `Rename ${initialName}`
+							: 'New file name'
+				}
 				onFocus={event => {
+					if (!initialName) return;
 					const dot = name.lastIndexOf('.');
 					event.currentTarget.setSelectionRange(0, dot > 0 ? dot : name.length);
 				}}
-				placeholder="File name"
+				placeholder={
+					folderParent ? `New folder in ${folderParent}` : 'File name'
+				}
 				value={name}
 				readOnly={isSubmitting}
 				onChange={event => {

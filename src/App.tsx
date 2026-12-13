@@ -6,12 +6,20 @@ import {dirname, join} from '@tauri-apps/api/path';
 import {getCurrentWebview, type DragDropEvent} from '@tauri-apps/api/webview';
 import {getCurrentWindow} from '@tauri-apps/api/window';
 import {open, save} from '@tauri-apps/plugin-dialog';
-import {readDir, readTextFile, writeTextFile} from '@tauri-apps/plugin-fs';
+import {
+	mkdir,
+	readDir,
+	readTextFile,
+	writeTextFile,
+} from '@tauri-apps/plugin-fs';
 import {openUrl} from '@tauri-apps/plugin-opener';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import packageJson from '../package.json';
 import FileNameForm from './components/FileNameForm';
-import FileTree, {type FileTreeNode} from './components/FileTree';
+import FileTree, {
+	NewFolderButton,
+	type FileTreeNode,
+} from './components/FileTree';
 import QuickOpen, {type RecentFile} from './components/QuickOpen';
 import './App.css';
 
@@ -25,6 +33,11 @@ type EditorTab = {
 	language: string;
 	dirty: boolean;
 };
+
+type FileAction =
+	| {kind: 'create'}
+	| {kind: 'folder'; parent: FileTreeNode}
+	| {kind: 'rename'; file: FileTreeNode};
 
 type SidebarMode = 'files' | 'search';
 
@@ -259,9 +272,7 @@ function App() {
 		DirectorySearchMatch[]
 	>([]);
 	const [directoryRoot, setDirectoryRoot] = useState<FileTreeNode | null>(null);
-	const [fileAction, setFileAction] = useState<'create' | FileTreeNode | null>(
-		null,
-	);
+	const [fileAction, setFileAction] = useState<FileAction | null>(null);
 	const [recentFiles, setRecentFiles] = useState<RecentFile[]>([]);
 	const [isQuickOpenOpen, setIsQuickOpenOpen] = useState(false);
 	const [isAboutOpen, setIsAboutOpen] = useState(false);
@@ -384,6 +395,40 @@ function App() {
 		[rememberRecentFile, tabs],
 	);
 
+	const toggleNewFolder = (parent: FileTreeNode) => {
+		setFileAction(action =>
+			action?.kind === 'folder' && action.parent.path === parent.path
+				? null
+				: {kind: 'folder', parent},
+		);
+	};
+
+	const createFolder = async (target: FileTreeNode, name: string) => {
+		if (!directoryRoot) return;
+		const parent = findTreeNode([directoryRoot], target.path);
+		if (!parent || parent.isLoading)
+			throw new Error('Folder is unavailable. Try again.');
+		const node = await createTreeNode(parent.path, name, true);
+		await mkdir(node.path);
+		setFileAction(current => (current === fileAction ? null : current));
+		setStatus(`Created folder ${name}`);
+		if (parent.children === null) {
+			await toggleDirectory(parent.path);
+			return;
+		}
+		setDirectoryRoot(root => {
+			if (!root || root.path !== directoryRoot?.path) return root;
+			return updateTreeNode([root], parent.path, folder => ({
+				...folder,
+				isExpanded: true,
+				children: sortDirectoryNodes([
+					...(folder.children ?? []).filter(child => child.path !== node.path),
+					node,
+				]),
+			}))[0];
+		});
+	};
+
 	const createFileInDirectory = async (name: string) => {
 		if (!directoryRoot) return;
 		const node = await createTreeNode(directoryRoot.path, name, false);
@@ -416,7 +461,7 @@ function App() {
 			directory: destination?.path,
 		});
 		setFileAction(current =>
-			current && current !== 'create' && current.path === node.path
+			current?.kind === 'rename' && current.file.path === node.path
 				? null
 				: current,
 		);
@@ -1664,10 +1709,10 @@ function App() {
 									type="button"
 									title={`New file in ${directoryRoot.path}`}
 									aria-label="New file in folder"
-									aria-expanded={fileAction === 'create'}
+									aria-expanded={fileAction?.kind === 'create'}
 									onClick={() =>
 										setFileAction(action =>
-											action === 'create' ? null : 'create',
+											action?.kind === 'create' ? null : {kind: 'create'},
 										)
 									}
 								>
@@ -1675,6 +1720,12 @@ function App() {
 										<path d="M3 1.5h6l4 4v9H3zM9 1.5v4h4M6 10h4M8 8v4" />
 									</svg>
 								</button>
+							)}
+							{sidebarMode === 'files' && directoryRoot && (
+								<NewFolderButton
+									parent={directoryRoot}
+									onClick={toggleNewFolder}
+								/>
 							)}
 							{sidebarMode === 'files' && (
 								<button
@@ -1691,15 +1742,30 @@ function App() {
 						</div>
 						{fileAction && (
 							<FileNameForm
-								key={fileAction === 'create' ? 'create' : fileAction.path}
+								key={
+									fileAction.kind === 'folder'
+										? `folder:${fileAction.parent.path}`
+										: fileAction.kind === 'rename'
+											? fileAction.file.path
+											: 'create'
+								}
+								folderParent={
+									fileAction.kind === 'folder'
+										? fileAction.parent.name
+										: undefined
+								}
 								initialName={
-									fileAction === 'create' ? undefined : fileAction.name
+									fileAction.kind === 'rename'
+										? fileAction.file.name
+										: undefined
 								}
-								onConfirm={
-									fileAction === 'create'
-										? createFileInDirectory
-										: name => relocateFile(fileAction, name)
-								}
+								onConfirm={name => {
+									if (fileAction.kind === 'folder')
+										return createFolder(fileAction.parent, name);
+									if (fileAction.kind === 'rename')
+										return relocateFile(fileAction.file, name);
+									return createFileInDirectory(name);
+								}}
 								onCancel={() => setFileAction(null)}
 							/>
 						)}
@@ -1746,7 +1812,8 @@ function App() {
 								key={directoryRoot.path}
 								onMoveFile={moveFile}
 								nodes={directoryRoot.children}
-								onRenameFile={setFileAction}
+								onNewFolder={toggleNewFolder}
+								onRenameFile={file => setFileAction({kind: 'rename', file})}
 								onOpenFile={path => void openPaths([path])}
 								onToggleDirectory={path => void toggleDirectory(path)}
 								selectedPath={activeTab?.filePath ?? null}

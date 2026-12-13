@@ -16,9 +16,35 @@ export type FileTreeNode = {
 	children: FileTreeNode[] | null;
 };
 
+export function NewFolderButton({
+	parent,
+	onClick,
+	className,
+}: {
+	parent: FileTreeNode;
+	onClick: (node: FileTreeNode) => void;
+	className?: string;
+}) {
+	return (
+		<button
+			type="button"
+			className={className}
+			title={`New folder in ${parent.path}`}
+			aria-label={`New folder in ${parent.name}`}
+			disabled={parent.isLoading}
+			onClick={() => onClick(parent)}
+		>
+			<svg aria-hidden="true" viewBox="0 0 16 16">
+				<path d="M1.5 3h5l2 2h6v8h-13zM6 9h4M8 7v4" />
+			</svg>
+		</button>
+	);
+}
+
 type FileTreeProps = {
 	nodes: FileTreeNode[];
 	onMoveFile: (node: FileTreeNode, directory: string) => void;
+	onNewFolder: (node: FileTreeNode) => void;
 	onRenameFile: (node: FileTreeNode) => void;
 	onOpenFile: (path: string) => void;
 	onToggleDirectory: (path: string) => void;
@@ -38,6 +64,7 @@ const FileTreeItem = memo(function FileTreeItem({
 	node,
 	depth,
 	onStartDrag,
+	onNewFolder,
 	onRenameFile,
 	onOpenFile,
 	onToggleDirectory,
@@ -96,10 +123,16 @@ const FileTreeItem = memo(function FileTreeItem({
 					/>
 					<span className="file-tree-name">{node.name}</span>
 				</button>
-				{!node.isDirectory && (
+				{node.isDirectory ? (
+					<NewFolderButton
+						className="tree-action"
+						parent={node}
+						onClick={onNewFolder}
+					/>
+				) : (
 					<button
 						type="button"
-						className="rename-file"
+						className="tree-action"
 						title="Rename file (F2)"
 						aria-label={`Rename ${node.name}`}
 						onClick={() => onRenameFile(node)}
@@ -119,6 +152,7 @@ const FileTreeItem = memo(function FileTreeItem({
 							node={child}
 							depth={depth + 1}
 							onStartDrag={onStartDrag}
+							onNewFolder={onNewFolder}
 							onRenameFile={onRenameFile}
 							onOpenFile={onOpenFile}
 							onToggleDirectory={onToggleDirectory}
@@ -153,6 +187,7 @@ function dropTarget(event: PointerEvent<HTMLDivElement>) {
 function FileTree({
 	nodes,
 	onMoveFile,
+	onNewFolder,
 	onRenameFile,
 	onOpenFile,
 	onToggleDirectory,
@@ -261,6 +296,7 @@ function FileTree({
 					node={node}
 					depth={0}
 					onStartDrag={startDrag}
+					onNewFolder={onNewFolder}
 					onRenameFile={onRenameFile}
 					onOpenFile={onOpenFile}
 					onToggleDirectory={onToggleDirectory}
