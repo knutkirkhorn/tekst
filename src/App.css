@@ -530,12 +530,35 @@ button {
 }
 
 .file-tree {
+	user-select: none;
 	flex: 1;
 	min-height: 0;
 	padding: 4px 0 10px;
 	overflow: auto;
 	scrollbar-width: thin;
 	scrollbar-color: #343a40 transparent;
+}
+
+.file-drag-preview {
+	position: fixed;
+	z-index: 100;
+	pointer-events: none;
+	max-width: 240px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	padding: 4px 9px;
+	border: 1px solid #495778;
+	border-radius: 4px;
+	background: #252e44;
+	color: #f2f4ff;
+	box-shadow: 0 3px 10px #0005;
+}
+
+.sidebar .file-drop-target {
+	background: #293651;
+	box-shadow: inset 0 0 0 1px #8ea7ff;
+	color: #f2f4ff;
 }
 
 .file-tree-row {

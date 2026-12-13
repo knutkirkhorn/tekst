@@ -399,24 +399,43 @@ function App() {
 		editorRef.current?.focus();
 	};
 
-	const renameFile = async (node: FileTreeNode, name: string) => {
+	const relocateFile = async (
+		node: FileTreeNode,
+		name: string,
+		destination?: FileTreeNode,
+	) => {
 		const parent = await dirname(node.path);
-		const path = await join(parent, name);
+		const directory = destination?.path ?? parent;
+		const path = await join(directory, name);
+		if (path === node.path) return;
 		if (tabs.some(tab => tab.filePath === path))
 			throw new Error('That file is already open.');
-		await invoke('rename_file', {path: node.path, name});
-		setFileAction(current => (current === node ? null : current));
+		await invoke('rename_file', {
+			path: node.path,
+			name,
+			directory: destination?.path,
+		});
+		setFileAction(current =>
+			current && current !== 'create' && current.path === node.path
+				? null
+				: current,
+		);
 		setDirectoryRoot(root => {
-			if (!root) return root;
-			return updateTreeNode([root], parent, folder => ({
+			if (!root || root.path !== directoryRoot?.path) return root;
+			const removed = updateTreeNode([root], parent, folder => ({
 				...folder,
 				children:
+					folder.children?.filter(child => child.path !== node.path) ?? null,
+			}));
+			return updateTreeNode(removed, directory, folder => ({
+				...folder,
+				isExpanded: true,
+				children:
 					folder.children &&
-					sortDirectoryNodes(
-						folder.children.map(child =>
-							child.path === node.path ? {...child, path, name} : child,
-						),
-					),
+					sortDirectoryNodes([
+						...folder.children.filter(child => child.path !== path),
+						{...node, path, name},
+					]),
 			}))[0];
 		});
 		setTabs(current =>
@@ -433,7 +452,23 @@ function App() {
 						.map(file => (file.path === node.path ? {path, name} : file))
 				: files,
 		);
-		setStatus(`Renamed ${node.name} to ${name}`);
+		setStatus(
+			destination
+				? `Moved ${name} to ${destination.name}`
+				: `Renamed ${node.name} to ${name}`,
+		);
+		if (destination?.children === null) await toggleDirectory(directory);
+	};
+
+	const moveFile = async (node: FileTreeNode, directory: string) => {
+		if (!directoryRoot) return;
+		const destination = findTreeNode([directoryRoot], directory);
+		if (!destination?.isDirectory || destination.isLoading) return;
+		try {
+			await relocateFile(node, node.name, destination);
+		} catch (error) {
+			setStatus(`Could not move ${node.name}: ${String(error)}`);
+		}
 	};
 
 	const openFiles = useCallback(async () => {
@@ -1588,7 +1623,7 @@ function App() {
 							sidebarMode === 'files' ? 'File explorer' : 'Search open files'
 						}
 					>
-						<div className="sidebar-header">
+						<div className="sidebar-header" data-folder={directoryRoot?.path}>
 							<span title={directoryRoot?.path}>
 								{sidebarMode === 'files'
 									? (directoryRoot?.name ?? 'Explorer')
@@ -1663,7 +1698,7 @@ function App() {
 								onConfirm={
 									fileAction === 'create'
 										? createFileInDirectory
-										: name => renameFile(fileAction, name)
+										: name => relocateFile(fileAction, name)
 								}
 								onCancel={() => setFileAction(null)}
 							/>
@@ -1708,6 +1743,8 @@ function App() {
 							</div>
 						) : directoryRoot?.children ? (
 							<FileTree
+								key={directoryRoot.path}
+								onMoveFile={moveFile}
 								nodes={directoryRoot.children}
 								onRenameFile={setFileAction}
 								onOpenFile={path => void openPaths([path])}

@@ -1,4 +1,11 @@
-import {memo} from 'react';
+import {
+	memo,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+	type PointerEvent,
+} from 'react';
 
 export type FileTreeNode = {
 	path: string;
@@ -11,13 +18,18 @@ export type FileTreeNode = {
 
 type FileTreeProps = {
 	nodes: FileTreeNode[];
+	onMoveFile: (node: FileTreeNode, directory: string) => void;
 	onRenameFile: (node: FileTreeNode) => void;
 	onOpenFile: (path: string) => void;
 	onToggleDirectory: (path: string) => void;
 	selectedPath: string | null;
 };
 
-type FileTreeItemProps = Omit<FileTreeProps, 'nodes'> & {
+type FileTreeItemProps = Omit<FileTreeProps, 'nodes' | 'onMoveFile'> & {
+	onStartDrag: (
+		event: PointerEvent<HTMLButtonElement>,
+		node: FileTreeNode,
+	) => void;
 	node: FileTreeNode;
 	depth: number;
 };
@@ -25,6 +37,7 @@ type FileTreeItemProps = Omit<FileTreeProps, 'nodes'> & {
 const FileTreeItem = memo(function FileTreeItem({
 	node,
 	depth,
+	onStartDrag,
 	onRenameFile,
 	onOpenFile,
 	onToggleDirectory,
@@ -50,6 +63,12 @@ const FileTreeItem = memo(function FileTreeItem({
 				<button
 					className={`file-tree-item${isSelected ? ' selected' : ''}`}
 					type="button"
+					data-folder={
+						node.isDirectory && !node.isLoading ? node.path : undefined
+					}
+					onPointerDown={
+						node.isDirectory ? undefined : event => onStartDrag(event, node)
+					}
 					onClick={handleClick}
 					onKeyDown={event => {
 						if (node.isDirectory || event.key !== 'F2') {
@@ -99,6 +118,7 @@ const FileTreeItem = memo(function FileTreeItem({
 							key={child.path}
 							node={child}
 							depth={depth + 1}
+							onStartDrag={onStartDrag}
 							onRenameFile={onRenameFile}
 							onOpenFile={onOpenFile}
 							onToggleDirectory={onToggleDirectory}
@@ -108,6 +128,7 @@ const FileTreeItem = memo(function FileTreeItem({
 					{node.children.length === 0 && (
 						<div
 							className="file-tree-empty"
+							data-folder={node.path}
 							style={{paddingLeft: 38 + depth * 14}}
 						>
 							Empty folder
@@ -119,20 +140,127 @@ const FileTreeItem = memo(function FileTreeItem({
 	);
 });
 
+function dropTarget(event: PointerEvent<HTMLDivElement>) {
+	const hit = document.elementFromPoint(event.clientX, event.clientY);
+	if (hit === event.currentTarget)
+		return (
+			hit.closest('.sidebar')?.querySelector<HTMLElement>('.sidebar-header') ??
+			null
+		);
+	return hit?.closest<HTMLElement>('[data-folder]') ?? null;
+}
+
 function FileTree({
 	nodes,
+	onMoveFile,
 	onRenameFile,
 	onOpenFile,
 	onToggleDirectory,
 	selectedPath,
 }: FileTreeProps) {
+	const drag = useRef<{
+		node: FileTreeNode;
+		id: number;
+		x: number;
+		y: number;
+		active: boolean;
+	} | null>(null);
+	const target = useRef<HTMLElement | null>(null);
+	const suppressClick = useRef(false);
+	const [preview, setPreview] = useState<{
+		name: string;
+		x: number;
+		y: number;
+	} | null>(null);
+
+	function cancelDrag() {
+		target.current?.classList.remove('file-drop-target');
+		target.current = null;
+		drag.current = null;
+		setPreview(null);
+	}
+
+	useEffect(() => {
+		function escape(event: KeyboardEvent) {
+			if (event.key === 'Escape') cancelDrag();
+		}
+		globalThis.addEventListener('keydown', escape);
+		window.addEventListener('blur', cancelDrag);
+		return () => {
+			globalThis.removeEventListener('keydown', escape);
+			window.removeEventListener('blur', cancelDrag);
+			target.current?.classList.remove('file-drop-target');
+		};
+	}, []);
+
+	const startDrag = useCallback(
+		(event: PointerEvent<HTMLButtonElement>, node: FileTreeNode) => {
+			if (event.button !== 0 || !event.isPrimary) return;
+			event.currentTarget.setPointerCapture(event.pointerId);
+			drag.current = {
+				node,
+				id: event.pointerId,
+				x: event.clientX,
+				y: event.clientY,
+				active: false,
+			};
+		},
+		[],
+	);
+
+	function moveDrag(event: PointerEvent<HTMLDivElement>) {
+		const current = drag.current;
+		if (!current || current.id !== event.pointerId) return;
+		const {clientX: x, clientY: y} = event;
+		if (!current.active && Math.hypot(x - current.x, y - current.y) < 5) return;
+		current.active = true;
+		suppressClick.current = true;
+		const folder = dropTarget(event);
+		if (folder !== target.current) {
+			target.current?.classList.remove('file-drop-target');
+			target.current = folder;
+			folder?.classList.add('file-drop-target');
+		}
+		setPreview({name: current.node.name, x, y});
+	}
+
+	function finishDrag(event: PointerEvent<HTMLDivElement>) {
+		const current = drag.current;
+		if (!current || current.id !== event.pointerId) return;
+		const folder = current.active && dropTarget(event)?.dataset.folder;
+		cancelDrag();
+		if (folder) onMoveFile(current.node, folder);
+	}
+
 	return (
-		<div className="file-tree" role="tree" aria-label="Directory files">
+		<div
+			className="file-tree"
+			role="tree"
+			aria-label="Directory files"
+			onPointerDownCapture={() => {
+				suppressClick.current = false;
+			}}
+			onPointerMove={moveDrag}
+			onPointerUp={finishDrag}
+			onLostPointerCapture={cancelDrag}
+			onClickCapture={event => {
+				if (suppressClick.current && event.detail > 0) event.stopPropagation();
+			}}
+		>
+			{preview && (
+				<div
+					className="file-drag-preview"
+					style={{left: preview.x + 12, top: preview.y + 12}}
+				>
+					{preview.name}
+				</div>
+			)}
 			{nodes.map(node => (
 				<FileTreeItem
 					key={node.path}
 					node={node}
 					depth={0}
+					onStartDrag={startDrag}
 					onRenameFile={onRenameFile}
 					onOpenFile={onOpenFile}
 					onToggleDirectory={onToggleDirectory}
