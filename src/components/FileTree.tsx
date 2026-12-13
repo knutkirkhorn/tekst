@@ -109,13 +109,23 @@ const FileTreeItem = memo(function FileTreeItem({
 					style={{paddingLeft: 10 + depth * 14}}
 				>
 					<span className="file-tree-chevron" aria-hidden="true">
-						{node.isDirectory
-							? node.isLoading
-								? '···'
-								: node.isExpanded
-									? '⌄'
-									: '›'
-							: ''}
+						{node.isDirectory && (
+							<svg width="11" height="11" viewBox="0 0 12 12">
+								<path
+									d={node.isLoading ? 'M2 6h0M6 6h0M10 6h0' : 'M4 2l4 4-4 4'}
+									transform={
+										node.isExpanded && !node.isLoading
+											? 'rotate(90 6 6)'
+											: undefined
+									}
+									fill="none"
+									stroke="currentColor"
+									strokeWidth="1.6"
+									strokeLinecap="round"
+									strokeLinejoin="round"
+								/>
+							</svg>
+						)}
 					</span>
 					<span
 						className={`file-tree-icon ${node.isDirectory ? 'directory' : 'file'}`}

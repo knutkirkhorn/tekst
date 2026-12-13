@@ -603,9 +603,9 @@ button {
 
 .file-tree-chevron {
 	flex: 0 0 11px;
+	display: grid;
+	place-items: center;
 	color: #8b929b;
-	font-size: 15px;
-	text-align: center;
 }
 
 .file-tree-icon {
