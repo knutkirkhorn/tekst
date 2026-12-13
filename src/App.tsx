@@ -1555,7 +1555,6 @@ function App() {
 									: 'Search'}
 							</span>
 							<button
-								className="sidebar-mode-toggle"
 								type="button"
 								onClick={() => {
 									setIsNewFileOpen(false);
@@ -1574,17 +1573,28 @@ function App() {
 										: 'Show file explorer'
 								}
 							>
-								{sidebarMode === 'files' ? '⌕' : '←'}
+								<svg aria-hidden="true" viewBox="0 0 16 16">
+									{sidebarMode === 'files' ? (
+										<>
+											<circle cx="6.5" cy="6.5" r="4.75" />
+											<path d="M10 10l4.25 4.25" />
+										</>
+									) : (
+										<path d="M7 3L2 8l5 5M2 8h12" />
+									)}
+								</svg>
 							</button>
 							{sidebarMode === 'files' && directoryRoot && (
 								<button
-									className="new-file-trigger"
 									type="button"
 									title={`New file in ${directoryRoot.path}`}
+									aria-label="New file in folder"
 									aria-expanded={isNewFileOpen}
 									onClick={() => setIsNewFileOpen(isOpen => !isOpen)}
 								>
-									New file
+									<svg aria-hidden="true" viewBox="0 0 16 16">
+										<path d="M3 1.5h6l4 4v9H3zM9 1.5v4h4M6 10h4M8 8v4" />
+									</svg>
 								</button>
 							)}
 							{sidebarMode === 'files' && (
@@ -1594,15 +1604,7 @@ function App() {
 									title="Open folder"
 									aria-label="Open folder"
 								>
-									<svg
-										aria-hidden="true"
-										width="16"
-										height="16"
-										viewBox="0 0 16 16"
-										fill="none"
-										stroke="currentColor"
-										strokeLinejoin="round"
-									>
+									<svg aria-hidden="true" viewBox="0 0 16 16">
 										<path d="M1.5 3h5l2 2h6v8h-13z" />
 									</svg>
 								</button>

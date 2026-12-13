@@ -360,7 +360,7 @@ button {
 	min-width: 0;
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: 4px;
 	padding: 0 6px 0 12px;
 	border-bottom: 1px solid #25292e;
 	color: #d9dde2;
@@ -400,16 +400,18 @@ button {
 	background: #292e34;
 }
 
-.sidebar-header .sidebar-mode-toggle {
-	font-size: 22px;
-	line-height: 1;
+.sidebar-header button {
+	flex-shrink: 0;
 }
 
-.sidebar-header .new-file-trigger {
-	width: auto;
-	padding: 0 6px;
-	font-size: 12px;
-	white-space: nowrap;
+.sidebar-header svg {
+	width: 16px;
+	height: 16px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.4;
+	stroke-linecap: round;
+	stroke-linejoin: round;
 }
 
 .new-file-form {
