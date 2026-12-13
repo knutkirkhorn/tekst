@@ -7,6 +7,7 @@ import {
 	useState,
 	type PointerEvent,
 } from 'react';
+import TreeContextMenu from './TreeContextMenu';
 
 export type FileTreeNode = {
 	path: string;
@@ -45,6 +46,7 @@ export function NewFolderButton({
 type FileTreeProps = {
 	nodes: FileTreeNode[];
 	onMove: (node: FileTreeNode, directory: string) => void;
+	onNewFile: (node: FileTreeNode) => void;
 	onNewFolder: (node: FileTreeNode) => void;
 	onDelete: (node: FileTreeNode) => void;
 	onRename: (node: FileTreeNode) => void;
@@ -66,6 +68,7 @@ const FileTreeItem = memo(function FileTreeItem({
 	node,
 	depth,
 	onStartDrag,
+	onNewFile,
 	onNewFolder,
 	onDelete,
 	onRename,
@@ -73,6 +76,12 @@ const FileTreeItem = memo(function FileTreeItem({
 	onToggleDirectory,
 	selectedPath,
 }: FileTreeItemProps) {
+	const trigger = useRef<HTMLButtonElement>(null);
+	const [menu, setMenu] = useState<{x: number; y: number} | null>(null);
+	const dismiss = useCallback(() => {
+		setMenu(null);
+		trigger.current?.focus({preventScroll: true});
+	}, []);
 	const isSelected = node.isDirectory ? false : node.path === selectedPath;
 
 	const handleClick = () => {
@@ -89,8 +98,16 @@ const FileTreeItem = memo(function FileTreeItem({
 			aria-expanded={node.isDirectory ? node.isExpanded : undefined}
 			aria-selected={node.isDirectory ? undefined : isSelected}
 		>
-			<div className="file-tree-row">
+			<div
+				className={menu ? 'file-tree-row menu-open' : 'file-tree-row'}
+				onContextMenu={event => {
+					event.preventDefault();
+					if (!node.isLoading) setMenu({x: event.clientX, y: event.clientY});
+				}}
+			>
 				<button
+					ref={trigger}
+					aria-haspopup="menu"
 					className={`file-tree-item${isSelected ? ' selected' : ''}`}
 					type="button"
 					data-folder={
@@ -101,6 +118,16 @@ const FileTreeItem = memo(function FileTreeItem({
 					}
 					onClick={handleClick}
 					onKeyDown={event => {
+						if (
+							!node.isLoading &&
+							(event.key === 'ContextMenu' ||
+								(event.shiftKey && event.key === 'F10'))
+						) {
+							event.preventDefault();
+							const bounds = event.currentTarget.getBoundingClientRect();
+							setMenu({x: bounds.left + 16, y: bounds.bottom});
+							return;
+						}
 						if (
 							node.isLoading ||
 							event.repeat ||
@@ -176,6 +203,36 @@ const FileTreeItem = memo(function FileTreeItem({
 				</button>
 			</div>
 
+			{menu && (
+				<TreeContextMenu
+					{...menu}
+					name={node.name}
+					onDismiss={dismiss}
+					actions={[
+						{
+							label: node.isDirectory
+								? node.isExpanded
+									? 'Collapse'
+									: 'Expand'
+								: 'Open',
+							run: handleClick,
+						},
+						...(node.isDirectory
+							? [
+									{label: 'New file', run: () => onNewFile(node)},
+									{label: 'New folder', run: () => onNewFolder(node)},
+								]
+							: []),
+						{label: 'Rename', shortcut: 'F2', run: () => onRename(node)},
+						{
+							label: 'Delete',
+							shortcut: 'Del',
+							danger: true,
+							run: () => onDelete(node),
+						},
+					]}
+				/>
+			)}
 			{node.isDirectory && node.isExpanded && node.children && (
 				<div role="group">
 					{node.children.map(child => (
@@ -184,6 +241,7 @@ const FileTreeItem = memo(function FileTreeItem({
 							node={child}
 							depth={depth + 1}
 							onStartDrag={onStartDrag}
+							onNewFile={onNewFile}
 							onNewFolder={onNewFolder}
 							onDelete={onDelete}
 							onRename={onRename}
@@ -226,6 +284,7 @@ function dropTarget(event: PointerEvent<HTMLDivElement>, node: FileTreeNode) {
 function FileTree({
 	nodes,
 	onMove,
+	onNewFile,
 	onNewFolder,
 	onDelete,
 	onRename,
@@ -337,6 +396,7 @@ function FileTree({
 					node={node}
 					depth={0}
 					onStartDrag={startDrag}
+					onNewFile={onNewFile}
 					onNewFolder={onNewFolder}
 					onDelete={onDelete}
 					onRename={onRename}

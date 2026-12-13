@@ -796,7 +796,7 @@ dialog.confirm-dialog::backdrop {
 	font-size: 18px;
 }
 
-.tab-context-menu {
+.context-menu {
 	position: fixed;
 	z-index: 200;
 	width: 176px;
@@ -807,7 +807,7 @@ dialog.confirm-dialog::backdrop {
 	box-shadow: 0 10px 28px rgb(0 0 0 / 42%);
 }
 
-.tab-context-menu button {
+.context-menu button {
 	width: 100%;
 	padding: 7px 9px;
 	border: 0;
@@ -818,12 +818,29 @@ dialog.confirm-dialog::backdrop {
 	cursor: pointer;
 }
 
-.tab-context-menu button:hover:not(:disabled),
-.tab-context-menu button:focus-visible {
+.context-menu button:hover:not(:disabled),
+.context-menu button:focus-visible {
 	background: #343a42;
 }
 
-.tab-context-menu button:disabled {
+.tree-context-menu button {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+}
+.tree-context-menu kbd {
+	font: inherit;
+	font-size: 11px;
+	color: #aeb5bd;
+}
+.tree-context-menu .delete-action {
+	color: #ff9da5;
+}
+.file-tree-row.menu-open .file-tree-item:not(.selected) {
+	background: #252a30;
+}
+
+.context-menu button:disabled {
 	color: #6f767f;
 	cursor: default;
 }

@@ -36,8 +36,7 @@ type EditorTab = {
 };
 
 type FileAction =
-	| {kind: 'create'}
-	| {kind: 'folder'; parent: FileTreeNode}
+	| {kind: 'create' | 'folder'; parent: FileTreeNode}
 	| {kind: 'rename'; node: FileTreeNode};
 
 type SidebarMode = 'files' | 'search';
@@ -413,45 +412,41 @@ function App() {
 		);
 	};
 
-	const createFolder = async (target: FileTreeNode, name: string) => {
+	const createEntry = async (
+		target: FileTreeNode,
+		name: string,
+		isDirectory: boolean,
+	) => {
 		if (!directoryRoot) return;
 		const parent = findTreeNode([directoryRoot], target.path);
 		if (!parent || parent.isLoading)
 			throw new Error('Folder is unavailable. Try again.');
-		const node = await createTreeNode(parent.path, name, true);
-		await mkdir(node.path);
+		const node = await createTreeNode(parent.path, name, isDirectory);
+		if (isDirectory) await mkdir(node.path);
+		else await writeTextFile(node.path, EMPTY_DOCUMENT, {createNew: true});
 		setFileAction(current => (current === fileAction ? null : current));
-		setStatus(`Created folder ${name}`);
+		if (isDirectory) setStatus(`Created folder ${name}`);
 		if (parent.children === null) {
 			await toggleDirectory(parent.path);
-			return;
+		} else {
+			setDirectoryRoot(root => {
+				if (!root || root.path !== directoryRoot.path) return root;
+				return updateTreeNode([root], parent.path, folder => ({
+					...folder,
+					isExpanded: true,
+					children: sortDirectoryNodes([
+						...(folder.children ?? []).filter(
+							child => child.path !== node.path,
+						),
+						node,
+					]),
+				}))[0];
+			});
 		}
-		setDirectoryRoot(root => {
-			if (!root || root.path !== directoryRoot?.path) return root;
-			return updateTreeNode([root], parent.path, folder => ({
-				...folder,
-				isExpanded: true,
-				children: sortDirectoryNodes([
-					...(folder.children ?? []).filter(child => child.path !== node.path),
-					node,
-				]),
-			}))[0];
-		});
-	};
-
-	const createFileInDirectory = async (name: string) => {
-		if (!directoryRoot) return;
-		const node = await createTreeNode(directoryRoot.path, name, false);
-		await writeTextFile(node.path, EMPTY_DOCUMENT, {createNew: true});
-
-		setFileAction(null);
-		setDirectoryRoot(root => {
-			if (root?.path !== directoryRoot.path || !root.children) return root;
-			const siblings = root.children.filter(child => child.path !== node.path);
-			return {...root, children: sortDirectoryNodes([...siblings, node])};
-		});
-		await openPaths([node.path]);
-		editorRef.current?.focus();
+		if (!isDirectory) {
+			await openPaths([node.path]);
+			editorRef.current?.focus();
+		}
 	};
 
 	const relocateEntry = async (
@@ -486,7 +481,7 @@ function App() {
 			};
 		}
 		setFileAction(current => {
-			if (!current || current.kind === 'create') return current;
+			if (!current) return current;
 			const entry = current.kind === 'rename' ? current.node : current.parent;
 			return includesPath(node, entry.path) ? null : current;
 		});
@@ -861,7 +856,7 @@ function App() {
 			),
 		);
 		setFileAction(current => {
-			if (!current || current.kind === 'create') return current;
+			if (!current) return current;
 			return includesPath(
 				node,
 				current.kind === 'rename' ? current.node.path : current.parent.path,
@@ -1803,10 +1798,16 @@ function App() {
 									type="button"
 									title={`New file in ${directoryRoot.path}`}
 									aria-label="New file in folder"
-									aria-expanded={fileAction?.kind === 'create'}
+									aria-expanded={
+										fileAction?.kind === 'create' &&
+										fileAction.parent.path === directoryRoot.path
+									}
 									onClick={() =>
 										setFileAction(action =>
-											action?.kind === 'create' ? null : {kind: 'create'},
+											action?.kind === 'create' &&
+											action.parent.path === directoryRoot.path
+												? null
+												: {kind: 'create', parent: directoryRoot},
 										)
 									}
 								>
@@ -1837,11 +1838,14 @@ function App() {
 						{fileAction && (
 							<FileNameForm
 								key={
-									fileAction.kind === 'folder'
-										? `folder:${fileAction.parent.path}`
-										: fileAction.kind === 'rename'
-											? fileAction.node.path
-											: 'create'
+									fileAction.kind === 'rename'
+										? fileAction.node.path
+										: `${fileAction.kind}:${fileAction.parent.path}`
+								}
+								fileParent={
+									fileAction.kind === 'create'
+										? fileAction.parent.name
+										: undefined
 								}
 								folderParent={
 									fileAction.kind === 'folder'
@@ -1856,13 +1860,15 @@ function App() {
 										? fileAction.node.name
 										: undefined
 								}
-								onConfirm={name => {
-									if (fileAction.kind === 'folder')
-										return createFolder(fileAction.parent, name);
-									if (fileAction.kind === 'rename')
-										return relocateEntry(fileAction.node, name);
-									return createFileInDirectory(name);
-								}}
+								onConfirm={name =>
+									fileAction.kind === 'rename'
+										? relocateEntry(fileAction.node, name)
+										: createEntry(
+												fileAction.parent,
+												name,
+												fileAction.kind === 'folder',
+											)
+								}
 								onCancel={() => setFileAction(null)}
 							/>
 						)}
@@ -1909,6 +1915,7 @@ function App() {
 								key={directoryRoot.path}
 								onMove={moveEntry}
 								nodes={directoryRoot.children}
+								onNewFile={parent => setFileAction({kind: 'create', parent})}
 								onNewFolder={toggleNewFolder}
 								onDelete={setPendingDelete}
 								onRename={node => setFileAction({kind: 'rename', node})}
@@ -2063,7 +2070,7 @@ function App() {
 
 					{tabContextMenu && (
 						<div
-							className="tab-context-menu"
+							className="context-menu"
 							role="menu"
 							aria-label="Tab actions"
 							style={{left: tabContextMenu.x, top: tabContextMenu.y}}

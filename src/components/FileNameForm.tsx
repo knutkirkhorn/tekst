@@ -3,6 +3,7 @@ import {useState} from 'react';
 type FileNameFormProps = {
 	initialName?: string;
 	folderParent?: string;
+	fileParent?: string;
 	renameFolder?: boolean;
 	onConfirm: (name: string) => Promise<void>;
 	onCancel: () => void;
@@ -11,6 +12,7 @@ type FileNameFormProps = {
 function FileNameForm({
 	initialName = '',
 	folderParent,
+	fileParent,
 	renameFolder = false,
 	onConfirm,
 	onCancel,
@@ -72,11 +74,13 @@ function FileNameForm({
 					event.currentTarget.setSelectionRange(0, dot > 0 ? dot : name.length);
 				}}
 				placeholder={
-					folderParent
-						? `New folder in ${folderParent}`
-						: renameFolder
-							? 'Folder name'
-							: 'File name'
+					fileParent
+						? `New file in ${fileParent}`
+						: folderParent
+							? `New folder in ${folderParent}`
+							: renameFolder
+								? 'Folder name'
+								: 'File name'
 				}
 				value={name}
 				readOnly={isSubmitting}
