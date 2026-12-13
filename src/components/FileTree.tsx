@@ -1,3 +1,4 @@
+import {sep} from '@tauri-apps/api/path';
 import {
 	memo,
 	useCallback,
@@ -43,7 +44,7 @@ export function NewFolderButton({
 
 type FileTreeProps = {
 	nodes: FileTreeNode[];
-	onMoveFile: (node: FileTreeNode, directory: string) => void;
+	onMove: (node: FileTreeNode, directory: string) => void;
 	onNewFolder: (node: FileTreeNode) => void;
 	onRename: (node: FileTreeNode) => void;
 	onOpenFile: (path: string) => void;
@@ -51,7 +52,7 @@ type FileTreeProps = {
 	selectedPath: string | null;
 };
 
-type FileTreeItemProps = Omit<FileTreeProps, 'nodes' | 'onMoveFile'> & {
+type FileTreeItemProps = Omit<FileTreeProps, 'nodes' | 'onMove'> & {
 	onStartDrag: (
 		event: PointerEvent<HTMLButtonElement>,
 		node: FileTreeNode,
@@ -94,7 +95,7 @@ const FileTreeItem = memo(function FileTreeItem({
 						node.isDirectory && !node.isLoading ? node.path : undefined
 					}
 					onPointerDown={
-						node.isDirectory ? undefined : event => onStartDrag(event, node)
+						node.isLoading ? undefined : event => onStartDrag(event, node)
 					}
 					onClick={handleClick}
 					onKeyDown={event => {
@@ -184,19 +185,25 @@ const FileTreeItem = memo(function FileTreeItem({
 	);
 });
 
-function dropTarget(event: PointerEvent<HTMLDivElement>) {
+function dropTarget(event: PointerEvent<HTMLDivElement>, node: FileTreeNode) {
 	const hit = document.elementFromPoint(event.clientX, event.clientY);
-	if (hit === event.currentTarget)
-		return (
-			hit.closest('.sidebar')?.querySelector<HTMLElement>('.sidebar-header') ??
-			null
-		);
-	return hit?.closest<HTMLElement>('[data-folder]') ?? null;
+	const target =
+		hit === event.currentTarget
+			? hit.closest('.sidebar')?.querySelector<HTMLElement>('.sidebar-header')
+			: hit?.closest<HTMLElement>('[data-folder]');
+	const folder = target?.dataset.folder;
+	if (!folder || !target) return null;
+	if (
+		node.isDirectory &&
+		(folder === node.path || folder.startsWith(node.path + sep()))
+	)
+		return null;
+	return target;
 }
 
 function FileTree({
 	nodes,
-	onMoveFile,
+	onMove,
 	onNewFolder,
 	onRename,
 	onOpenFile,
@@ -260,7 +267,7 @@ function FileTree({
 		if (!current.active && Math.hypot(x - current.x, y - current.y) < 5) return;
 		current.active = true;
 		suppressClick.current = true;
-		const folder = dropTarget(event);
+		const folder = dropTarget(event, current.node);
 		if (folder !== target.current) {
 			target.current?.classList.remove('file-drop-target');
 			target.current = folder;
@@ -272,9 +279,10 @@ function FileTree({
 	function finishDrag(event: PointerEvent<HTMLDivElement>) {
 		const current = drag.current;
 		if (!current || current.id !== event.pointerId) return;
-		const folder = current.active && dropTarget(event)?.dataset.folder;
+		const folder =
+			current.active && dropTarget(event, current.node)?.dataset.folder;
 		cancelDrag();
-		if (folder) onMoveFile(current.node, folder);
+		if (folder) onMove(current.node, folder);
 	}
 
 	return (

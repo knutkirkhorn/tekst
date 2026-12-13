@@ -460,6 +460,9 @@ function App() {
 		const newPath = (old: string) => path + old.slice(node.path.length);
 		if (tabs.some(tab => tab.filePath && matches(tab.filePath, path)))
 			throw new Error('A file at the destination is already open.');
+		// Keep the moved subtree intact when opening a destination for the first time.
+		const siblings =
+			destination?.children === null ? await readDirectoryNodes(directory) : [];
 		await invoke('rename_entry', {
 			path: node.path,
 			name,
@@ -475,11 +478,11 @@ function App() {
 				children: entry.children?.map(child => rebase(child)) ?? null,
 			};
 		}
-		setFileAction(current =>
-			current?.kind === 'rename' && current.node.path === node.path
-				? null
-				: current,
-		);
+		setFileAction(current => {
+			if (!current || current.kind === 'create') return current;
+			const entry = current.kind === 'rename' ? current.node : current.parent;
+			return matches(entry.path, node.path) ? null : current;
+		});
 		setDirectoryRoot(root => {
 			if (!root || root.path !== directoryRoot?.path) return root;
 			const current = findTreeNode([root], node.path) ?? node;
@@ -491,12 +494,10 @@ function App() {
 			return updateTreeNode(removed, directory, folder => ({
 				...folder,
 				isExpanded: true,
-				children:
-					folder.children &&
-					sortDirectoryNodes([
-						...folder.children.filter(child => child.path !== path),
-						{...rebase(current), name},
-					]),
+				children: sortDirectoryNodes([
+					...(folder.children ?? siblings).filter(child => child.path !== path),
+					{...rebase(current), name},
+				]),
 			}))[0];
 		});
 		setTabs(current =>
@@ -526,10 +527,9 @@ function App() {
 				? `Moved ${name} to ${destination.name}`
 				: `Renamed ${node.name} to ${name}`,
 		);
-		if (destination?.children === null) await toggleDirectory(directory);
 	};
 
-	const moveFile = async (node: FileTreeNode, directory: string) => {
+	const moveEntry = async (node: FileTreeNode, directory: string) => {
 		if (!directoryRoot) return;
 		const destination = findTreeNode([directoryRoot], directory);
 		if (!destination?.isDirectory || destination.isLoading) return;
@@ -1837,7 +1837,7 @@ function App() {
 						) : directoryRoot?.children ? (
 							<FileTree
 								key={directoryRoot.path}
-								onMoveFile={moveFile}
+								onMove={moveEntry}
 								nodes={directoryRoot.children}
 								onNewFolder={toggleNewFolder}
 								onRename={node => setFileAction({kind: 'rename', node})}

@@ -1,5 +1,25 @@
-use std::{io, path::Path};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 use tauri_plugin_fs::FsExt;
+
+fn move_destination(
+    source: &Path,
+    folder: &Path,
+    name: &str,
+    is_directory: bool,
+) -> Result<PathBuf, String> {
+    if !folder.is_absolute() || !folder.is_dir() {
+        return Err("Invalid destination folder.".into());
+    }
+    // Resolve links before checking ancestry and the filesystem scope.
+    let folder = folder.canonicalize().map_err(|e| e.to_string())?;
+    if is_directory && folder.starts_with(source.canonicalize().map_err(|e| e.to_string())?) {
+        return Err("Cannot move a folder into itself or a subfolder.".into());
+    }
+    Ok(folder.join(name))
+}
 
 #[tauri::command]
 pub fn rename_entry(
@@ -17,15 +37,7 @@ pub fn rename_entry(
         return Err("Enter a name without a path.".into());
     }
     let destination = match directory {
-        Some(_) if is_directory => return Err("Folders can only be renamed in place.".into()),
-        Some(directory) => {
-            let folder = Path::new(&directory);
-            if !folder.is_absolute() || !folder.is_dir() {
-                return Err("Invalid destination folder.".into());
-            }
-            // Resolve parent links before checking scope since the new file does not exist yet.
-            folder.canonicalize().map_err(|e| e.to_string())?.join(name)
-        }
+        Some(directory) => move_destination(source, Path::new(&directory), &name, is_directory)?,
         None => source.with_file_name(name),
     };
     let scope = app.fs_scope();
@@ -110,6 +122,19 @@ fn rename_preserves_contents_and_rejects_collisions() -> io::Result<()> {
         "original"
     );
     rename_exclusive(&renamed, &folder)?;
+    let child = folder.join("child");
+    fs::create_dir(&child)?;
+    assert!(move_destination(&folder, &folder, "nested", true).is_err());
+    assert!(move_destination(&folder, &child, "nested", true).is_err());
+    let sibling = dir.join("nested-other");
+    fs::create_dir(&sibling)?;
+    let moved = move_destination(&folder, &sibling, "nested", true).unwrap();
+    rename_exclusive(&folder, &moved)?;
+    assert!(moved.join("child").is_dir());
+    assert_eq!(fs::read_to_string(moved.join("original.txt"))?, "original");
+    rename_exclusive(&moved, &folder)?;
+    fs::remove_dir(sibling)?;
+    fs::remove_dir(child)?;
     rename_exclusive(&target, &source)?;
     fs::remove_file(taken)?;
     fs::remove_file(source)?;
